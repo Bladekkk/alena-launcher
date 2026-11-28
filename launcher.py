@@ -317,24 +317,24 @@ class Launcher(ctk.CTk):
         card = self.builds_card
 
         ctk.CTkLabel(card, text="создать сборку", text_color=TEXT,
-                     font=ctk.CTkFont("Segoe UI", 14, "bold")).pack(anchor="w", padx=28, pady=(20, 12))
+                     font=ctk.CTkFont("Segoe UI", 13, "bold")).pack(anchor="w", padx=28, pady=(16, 10))
 
         ctk.CTkLabel(card, text="название", text_color=MUTED,
-                     font=ctk.CTkFont("Segoe UI", 11)).pack(anchor="w", padx=28, pady=(0, 4))
-        self.new_build_name = ctk.CTkEntry(card, width=464, height=36, corner_radius=10, border_width=1,
+                     font=ctk.CTkFont("Segoe UI", 11)).pack(anchor="w", padx=28, pady=(0, 3))
+        self.new_build_name = ctk.CTkEntry(card, width=464, height=34, corner_radius=10, border_width=1,
                                            fg_color=FIELD, border_color=STROKE, text_color=TEXT,
-                                           font=ctk.CTkFont("Segoe UI", 13))
+                                           font=ctk.CTkFont("Segoe UI", 12))
         self.new_build_name.pack(fill="x", padx=28)
 
         selects = ctk.CTkFrame(card, fg_color="transparent")
-        selects.pack(fill="x", padx=28, pady=(12, 0))
+        selects.pack(fill="x", padx=28, pady=(10, 0))
 
         left = ctk.CTkFrame(selects, fg_color="transparent")
         left.pack(side="left")
         ctk.CTkLabel(left, text="версия", text_color=MUTED,
-                     font=ctk.CTkFont("Segoe UI", 11)).pack(anchor="w", pady=(0, 4))
+                     font=ctk.CTkFont("Segoe UI", 11)).pack(anchor="w", pady=(0, 3))
         self.new_build_version = ctk.CTkOptionMenu(
-            left, values=VERSIONS, width=210, height=36, corner_radius=10,
+            left, values=VERSIONS, width=210, height=34, corner_radius=10,
             fg_color=FIELD, button_color="#191D24", button_hover_color="#20252D",
             dropdown_fg_color="#12151A", dropdown_hover_color="#1E2229",
             text_color=TEXT, dropdown_text_color=TEXT, font=ctk.CTkFont("Segoe UI", 12),
@@ -345,9 +345,9 @@ class Launcher(ctk.CTk):
         right = ctk.CTkFrame(selects, fg_color="transparent")
         right.pack(side="left", padx=(18, 0))
         ctk.CTkLabel(right, text="движок", text_color=MUTED,
-                     font=ctk.CTkFont("Segoe UI", 11)).pack(anchor="w", pady=(0, 4))
+                     font=ctk.CTkFont("Segoe UI", 11)).pack(anchor="w", pady=(0, 3))
         self.new_build_engine = ctk.CTkOptionMenu(
-            right, values=ENGINES, width=236, height=36, corner_radius=10,
+            right, values=ENGINES, width=236, height=34, corner_radius=10,
             fg_color=FIELD, button_color="#191D24", button_hover_color="#20252D",
             dropdown_fg_color="#12151A", dropdown_hover_color="#1E2229",
             text_color=TEXT, dropdown_text_color=TEXT, font=ctk.CTkFont("Segoe UI", 12),
@@ -355,17 +355,17 @@ class Launcher(ctk.CTk):
         self.new_build_engine.pack()
         self.new_build_engine.set("NeoForge")
 
-        ctk.CTkButton(card, text="создать", height=40, corner_radius=12,
+        ctk.CTkButton(card, text="создать", height=38, corner_radius=10,
                       fg_color=ACCENT, hover_color=ACCENT_HOVER, text_color=ACCENT_DARK,
                       font=ctk.CTkFont("Segoe UI", 13, "bold"),
-                      command=self._create_build).pack(fill="x", padx=28, pady=(16, 0))
+                      command=self._create_build).pack(fill="x", padx=28, pady=(14, 0))
 
-        ctk.CTkLabel(card, text="существующие сборки", text_color=TEXT,
-                     font=ctk.CTkFont("Segoe UI", 12, "bold")).pack(anchor="w", padx=28, pady=(20, 8))
+        ctk.CTkLabel(card, text="существующие", text_color=TEXT,
+                     font=ctk.CTkFont("Segoe UI", 12, "bold")).pack(anchor="w", padx=28, pady=(16, 6))
 
-        self.builds_scroll = ctk.CTkScrollableFrame(card, width=464, height=120, fg_color="#0D0F12",
+        self.builds_scroll = ctk.CTkScrollableFrame(card, width=464, height=130, fg_color="#0D0F12",
                                                      corner_radius=10, border_width=1, border_color=STROKE)
-        self.builds_scroll.pack(fill="both", padx=28, pady=(0, 20))
+        self.builds_scroll.pack(fill="both", padx=28, pady=(0, 16))
         self._refresh_builds_list()
 
     def _refresh_builds_list(self) -> None:
