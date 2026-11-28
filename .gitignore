@@ -1,0 +1,28 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+
+# Build artifacts
+build/
+dist/
+*.spec
+*.egg-info/
+
+# Minecraft data (large, user-specific)
+minecraft/
+instances/
+
+# Logs and config
+*.log
+launcher_config.json
+
+# IDE
+.idea/
+.vscode/
+
+# Temp
+*.ico
+!icon.ico

@@ -1,0 +1,5 @@
+minecraft-launcher-lib==8.0
+customtkinter==6.0.0
+pillow==13.0.0
+pyinstaller==6.22.3
+PySocks==1.7.1
