@@ -1,4 +1,3 @@
-<<<<<<< HEAD
 # Лаунчер для Алёны
 
 Минималистичный лаунчер Minecraft: управление сборками (модпаками), поддержка Vanilla/Forge/Fabric/NeoForge.
@@ -41,8 +40,3 @@ py -m venv .venv
 - **NeoForge** — форк Forge для новых версий (26.3, 1.21.1+).
 
 Самопроверка: `.venv\Scripts\python.exe launcher.py --self-test`
-
-=======
-# alena-launcher
-Просто минималистичный майнкрафт лаунчер для аленки
->>>>>>> 8596fcb32ca1aa30f924909099b586f34a978b7b
