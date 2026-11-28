@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Лаунчер для Алёны — минималистичный запуск Minecraft (Fabric / NeoForge)."""
+"""Лаунчер для Алёны — минималистичный запуск Minecraft (Vanilla/Forge/Fabric/NeoForge) со сборками."""
 
 import ctypes
 import hashlib
@@ -15,17 +15,42 @@ import time
 import tkinter as tk
 import uuid
 from pathlib import Path
+from typing import Any
 
 import customtkinter as ctk
 import minecraft_launcher_lib as mll
 from PIL import Image, ImageDraw
 
 APP_NAME = "alena-launcher"
-APP_VERSION = "1.0"
+APP_VERSION = "1.1"
 DEFAULT_NICK = "misaxqz"
-DEFAULT_VERSION = "26.3"
-ENGINES = {"Fabric": "fabric", "NeoForge": "neoforge"}
 VERSIONS = ["26.3", "1.21.1", "1.20.1", "1.16.5"]
+ENGINES = ["Vanilla", "Forge", "Fabric", "NeoForge"]
+ENGINE_IDS = {"Vanilla": "vanilla", "Forge": "forge", "Fabric": "fabric", "NeoForge": "neoforge"}
+
+BG = "#0A0B0D"
+CARD = "#101216"
+FIELD = "#0B0D11"
+STROKE = "#20242B"
+TEXT = "#EDEFF2"
+MUTED = "#7A828F"
+ACCENT = "#F5B47E"
+ACCENT_HOVER = "#FFC79A"
+ACCENT_DARK = "#16110D"
+
+BASE_DIR = Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent
+MC_DIR = BASE_DIR / "minecraft"
+CONFIG_FILE = BASE_DIR / "launcher_config.json"
+LOG_FILE = BASE_DIR / "launcher.log"
+BUILDS_FILE = BASE_DIR / "builds.json"
+
+
+def _normalize_neoforge_version(self, minecraft_version: str) -> str:
+    minecraft_version = minecraft_version.removesuffix(".0")
+    return minecraft_version if int(minecraft_version.split(".")[0]) >= 26 else f"1.{minecraft_version}"
+
+
+mll.mod_loader.Neoforge._normalize_minecraft_version = _normalize_neoforge_version
 
 
 def total_ram_gb() -> int:
@@ -56,31 +81,6 @@ def recommended_ram_gb(total: int) -> int:
         return 4
     return 6
 
-BG = "#0A0B0D"
-CARD = "#101216"
-FIELD = "#0B0D11"
-STROKE = "#20242B"
-TEXT = "#EDEFF2"
-MUTED = "#7A828F"
-ACCENT = "#F5B47E"
-ACCENT_HOVER = "#FFC79A"
-ACCENT_DARK = "#16110D"
-
-# Работаем рядом с .exe / launcher.py, чтобы всё было портативным.
-BASE_DIR = Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent
-MC_DIR = BASE_DIR / "minecraft"
-CONFIG_FILE = BASE_DIR / "launcher_config.json"
-LOG_FILE = BASE_DIR / "launcher.log"
-
-# ponytail: minecraft-launcher-lib 8.0 вышел до версий вида "26.x" и приклеивает
-# к ним "1."; чиним только нормализацию, остальной установщик не трогаем.
-def _normalize_neoforge_version(self, minecraft_version: str) -> str:
-    minecraft_version = minecraft_version.removesuffix(".0")
-    return minecraft_version if int(minecraft_version.split(".")[0]) >= 26 else f"1.{minecraft_version}"
-
-
-mll.mod_loader.Neoforge._normalize_minecraft_version = _normalize_neoforge_version
-
 
 def offline_uuid(name: str) -> str:
     return str(uuid.UUID(bytes=hashlib.md5(f"OfflinePlayer:{name}".encode()).digest(), version=3))
@@ -101,7 +101,6 @@ def play_icon(color: str, size: int = 18) -> ctk.CTkImage:
 
 
 def app_icon() -> Path | None:
-    """Иконка окна: солнце над горизонтом, рисуется один раз в temp."""
     try:
         path = Path(tempfile.gettempdir()) / "alena-launcher.ico"
         if path.exists():
@@ -115,6 +114,45 @@ def app_icon() -> Path | None:
         img.save(path, sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
         return path
     except Exception:
+        return None
+
+
+class BuildManager:
+    def __init__(self):
+        self.builds: list[dict[str, Any]] = []
+        self.load()
+
+    def load(self):
+        try:
+            if BUILDS_FILE.exists():
+                with open(BUILDS_FILE, "r", encoding="utf-8") as f:
+                    self.builds = json.load(f)
+        except Exception:
+            self.builds = []
+
+    def save(self):
+        try:
+            with open(BUILDS_FILE, "w", encoding="utf-8") as f:
+                json.dump(self.builds, f, ensure_ascii=False, indent=2)
+        except Exception:
+            pass
+
+    def add(self, name: str, version: str, engine: str) -> None:
+        build_id = f"{name}_{int(time.time())}"
+        self.builds.append({"id": build_id, "name": name, "version": version, "engine": engine})
+        self.save()
+
+    def remove(self, build_id: str) -> None:
+        self.builds = [b for b in self.builds if b["id"] != build_id]
+        self.save()
+
+    def get_names(self) -> list[str]:
+        return [b["name"] for b in self.builds]
+
+    def get_by_name(self, name: str) -> dict | None:
+        for b in self.builds:
+            if b["name"] == name:
+                return b
         return None
 
 
@@ -137,8 +175,8 @@ class Launcher(ctk.CTk):
         self.running = False
         self.drawer_open = False
         self._drawer_x = self.W + 20
-        self._progress_max = 1
         self._log_buffer = []
+        self.builds = BuildManager()
 
         self._build()
         self._load_config()
@@ -150,7 +188,6 @@ class Launcher(ctk.CTk):
         if os.name != "nt":
             return
         try:
-            import ctypes
             from ctypes import byref, c_int
             self.update_idletasks()
             hwnd = ctypes.windll.user32.GetParent(self.winfo_id())
@@ -159,8 +196,6 @@ class Launcher(ctk.CTk):
                 dwm.DwmSetWindowAttribute(hwnd, attr, byref(c_int(value)), ctypes.sizeof(c_int))
         except Exception:
             pass
-
-    # ---------- UI ----------
 
     def _build(self) -> None:
         horizon = tk.Canvas(self, width=self.W, height=230, bg=BG, highlightthickness=0)
@@ -178,17 +213,40 @@ class Launcher(ctk.CTk):
         ctk.CTkLabel(self, text="лаунчер для алены", text_color=MUTED,
                      font=ctk.CTkFont("Segoe UI", 13)).place(x=52, y=27)
 
-        self.logs_button = ctk.CTkButton(
-            self, text="логи  ›", width=92, height=34, corner_radius=10,
-            fg_color="#12151A", hover_color="#1A1E25", border_width=1, border_color=STROKE,
-            text_color=TEXT, font=ctk.CTkFont("Segoe UI", 12),
-            command=lambda: self._slide_drawer(not self.drawer_open),
-        )
-        self.logs_button.place(x=self.W - 36 - 92, y=24)
+        tabs_frame = ctk.CTkFrame(self, fg_color="transparent", height=34)
+        tabs_frame.place(x=self.W - 36 - 240, y=24)
+        
+        self.tab_play = ctk.CTkButton(tabs_frame, text="играть", width=74, height=34, corner_radius=10,
+                                      fg_color="#12151A", hover_color="#1A1E25", border_width=1, border_color=STROKE,
+                                      text_color=TEXT, font=ctk.CTkFont("Segoe UI", 12),
+                                      command=lambda: self._switch_tab("play"))
+        self.tab_play.pack(side="left")
 
-        card = ctk.CTkFrame(self, width=520, fg_color=CARD, corner_radius=18,
-                            border_width=1, border_color=STROKE)
-        card.place(x=36, y=88)
+        self.tab_builds = ctk.CTkButton(tabs_frame, text="сборки", width=74, height=34, corner_radius=10,
+                                        fg_color="#12151A", hover_color="#1A1E25", border_width=1, border_color=STROKE,
+                                        text_color=TEXT, font=ctk.CTkFont("Segoe UI", 12),
+                                        command=lambda: self._switch_tab("builds"))
+        self.tab_builds.pack(side="left", padx=(8, 0))
+
+        self.logs_button = ctk.CTkButton(tabs_frame, text="логи  ›", width=74, height=34, corner_radius=10,
+                                         fg_color="#12151A", hover_color="#1A1E25", border_width=1, border_color=STROKE,
+                                         text_color=TEXT, font=ctk.CTkFont("Segoe UI", 12),
+                                         command=lambda: self._slide_drawer(not self.drawer_open))
+        self.logs_button.pack(side="left", padx=(8, 0))
+
+        self.play_card = ctk.CTkFrame(self, width=520, fg_color=CARD, corner_radius=18,
+                                      border_width=1, border_color=STROKE)
+        self._build_play_card()
+
+        self.builds_card = ctk.CTkFrame(self, width=520, fg_color=CARD, corner_radius=18,
+                                        border_width=1, border_color=STROKE)
+        self._build_builds_card()
+
+        self._build_drawer()
+        self._switch_tab("play")
+
+    def _build_play_card(self) -> None:
+        card = self.play_card
 
         ctk.CTkLabel(card, text="ник", text_color=MUTED,
                      font=ctk.CTkFont("Segoe UI", 12)).pack(anchor="w", padx=28, pady=(24, 6))
@@ -197,34 +255,16 @@ class Launcher(ctk.CTk):
                                  font=ctk.CTkFont("Segoe UI", 14))
         self.nick.pack(fill="x", padx=28)
 
-        selects = ctk.CTkFrame(card, fg_color="transparent")
-        selects.pack(fill="x", padx=28, pady=(18, 0))
-
-        left = ctk.CTkFrame(selects, fg_color="transparent")
-        left.pack(side="left")
-        ctk.CTkLabel(left, text="версия", text_color=MUTED,
-                     font=ctk.CTkFont("Segoe UI", 12)).pack(anchor="w", pady=(0, 6))
-        self.version = ctk.CTkOptionMenu(
-            left, values=VERSIONS, width=176, height=40, corner_radius=10,
+        ctk.CTkLabel(card, text="сборка", text_color=MUTED,
+                     font=ctk.CTkFont("Segoe UI", 12)).pack(anchor="w", padx=28, pady=(18, 6))
+        self.build_select = ctk.CTkOptionMenu(
+            card, values=["<создать новую>"], width=464, height=40, corner_radius=10,
             fg_color=FIELD, button_color="#191D24", button_hover_color="#20252D",
             dropdown_fg_color="#12151A", dropdown_hover_color="#1E2229",
             text_color=TEXT, dropdown_text_color=TEXT, font=ctk.CTkFont("Segoe UI", 13),
+            command=self._on_build_select
         )
-        self.version.pack()
-        self.version.set(DEFAULT_VERSION)
-
-        right = ctk.CTkFrame(selects, fg_color="transparent")
-        right.pack(side="left", padx=(18, 0))
-        ctk.CTkLabel(right, text="движок", text_color=MUTED,
-                     font=ctk.CTkFont("Segoe UI", 12)).pack(anchor="w", pady=(0, 6))
-        self.engine = ctk.CTkSegmentedButton(
-            right, values=list(ENGINES), width=242, height=40, corner_radius=10,
-            fg_color=FIELD, selected_color="#272C35", selected_hover_color="#2E343E",
-            unselected_color=FIELD, unselected_hover_color="#171B21",
-            text_color=TEXT, font=ctk.CTkFont("Segoe UI", 13),
-        )
-        self.engine.set("NeoForge")
-        self.engine.pack()
+        self.build_select.pack(fill="x", padx=28)
 
         ram = ctk.CTkFrame(card, fg_color="transparent")
         ram.pack(fill="x", padx=28, pady=(18, 0))
@@ -273,7 +313,126 @@ class Launcher(ctk.CTk):
                                    wraplength=462)
         self.status.pack(fill="x", padx=28, pady=(0, 24))
 
-        self._build_drawer()
+    def _build_builds_card(self) -> None:
+        card = self.builds_card
+
+        ctk.CTkLabel(card, text="создать сборку", text_color=TEXT,
+                     font=ctk.CTkFont("Segoe UI", 15, "bold")).pack(anchor="w", padx=28, pady=(24, 16))
+
+        ctk.CTkLabel(card, text="название", text_color=MUTED,
+                     font=ctk.CTkFont("Segoe UI", 12)).pack(anchor="w", padx=28, pady=(0, 6))
+        self.new_build_name = ctk.CTkEntry(card, width=464, height=40, corner_radius=10, border_width=1,
+                                           fg_color=FIELD, border_color=STROKE, text_color=TEXT,
+                                           font=ctk.CTkFont("Segoe UI", 13))
+        self.new_build_name.pack(fill="x", padx=28)
+
+        selects = ctk.CTkFrame(card, fg_color="transparent")
+        selects.pack(fill="x", padx=28, pady=(18, 0))
+
+        left = ctk.CTkFrame(selects, fg_color="transparent")
+        left.pack(side="left")
+        ctk.CTkLabel(left, text="версия", text_color=MUTED,
+                     font=ctk.CTkFont("Segoe UI", 12)).pack(anchor="w", pady=(0, 6))
+        self.new_build_version = ctk.CTkOptionMenu(
+            left, values=VERSIONS, width=210, height=40, corner_radius=10,
+            fg_color=FIELD, button_color="#191D24", button_hover_color="#20252D",
+            dropdown_fg_color="#12151A", dropdown_hover_color="#1E2229",
+            text_color=TEXT, dropdown_text_color=TEXT, font=ctk.CTkFont("Segoe UI", 13),
+        )
+        self.new_build_version.pack()
+        self.new_build_version.set(VERSIONS[0])
+
+        right = ctk.CTkFrame(selects, fg_color="transparent")
+        right.pack(side="left", padx=(18, 0))
+        ctk.CTkLabel(right, text="движок", text_color=MUTED,
+                     font=ctk.CTkFont("Segoe UI", 12)).pack(anchor="w", pady=(0, 6))
+        self.new_build_engine = ctk.CTkOptionMenu(
+            right, values=ENGINES, width=236, height=40, corner_radius=10,
+            fg_color=FIELD, button_color="#191D24", button_hover_color="#20252D",
+            dropdown_fg_color="#12151A", dropdown_hover_color="#1E2229",
+            text_color=TEXT, dropdown_text_color=TEXT, font=ctk.CTkFont("Segoe UI", 13),
+        )
+        self.new_build_engine.pack()
+        self.new_build_engine.set("NeoForge")
+
+        ctk.CTkButton(card, text="создать", height=46, corner_radius=12,
+                      fg_color=ACCENT, hover_color=ACCENT_HOVER, text_color=ACCENT_DARK,
+                      font=ctk.CTkFont("Segoe UI", 14, "bold"),
+                      command=self._create_build).pack(fill="x", padx=28, pady=(22, 0))
+
+        ctk.CTkLabel(card, text="существующие сборки", text_color=TEXT,
+                     font=ctk.CTkFont("Segoe UI", 13, "bold")).pack(anchor="w", padx=28, pady=(28, 12))
+
+        self.builds_scroll = ctk.CTkScrollableFrame(card, width=464, height=160, fg_color="#0D0F12",
+                                                     corner_radius=10, border_width=1, border_color=STROKE)
+        self.builds_scroll.pack(fill="both", padx=28, pady=(0, 24))
+        self._refresh_builds_list()
+
+    def _refresh_builds_list(self) -> None:
+        for w in self.builds_scroll.winfo_children():
+            w.destroy()
+
+        if not self.builds.builds:
+            ctk.CTkLabel(self.builds_scroll, text="нет сборок", text_color=MUTED,
+                         font=ctk.CTkFont("Segoe UI", 12)).pack(pady=20)
+            return
+
+        for build in self.builds.builds:
+            row = ctk.CTkFrame(self.builds_scroll, fg_color="transparent")
+            row.pack(fill="x", pady=4)
+            
+            info = ctk.CTkLabel(row, text=f"{build['name']} · {build['version']} · {build['engine']}",
+                               text_color=TEXT, font=ctk.CTkFont("Segoe UI", 12), anchor="w")
+            info.pack(side="left", fill="x", expand=True)
+
+            ctk.CTkButton(row, text="удалить", width=70, height=28, corner_radius=8,
+                         fg_color="#1A1416", hover_color="#251A1C", text_color="#E89B9B",
+                         font=ctk.CTkFont("Segoe UI", 11),
+                         command=lambda bid=build["id"]: self._delete_build(bid)).pack(side="right")
+
+        self._update_build_select()
+
+    def _create_build(self) -> None:
+        name = self.new_build_name.get().strip()
+        if not name or len(name) < 2:
+            self.log("название сборки: минимум 2 символа")
+            return
+        if self.builds.get_by_name(name):
+            self.log(f"сборка '{name}' уже существует")
+            return
+
+        version = self.new_build_version.get()
+        engine = self.new_build_engine.get()
+        self.builds.add(name, version, engine)
+        self.log(f"создана сборка '{name}' ({version} · {engine})")
+        self.new_build_name.delete(0, "end")
+        self._refresh_builds_list()
+
+    def _delete_build(self, build_id: str) -> None:
+        self.builds.remove(build_id)
+        self.log("сборка удалена")
+        self._refresh_builds_list()
+
+    def _update_build_select(self) -> None:
+        names = self.builds.get_names() + ["<создать новую>"]
+        self.build_select.configure(values=names)
+
+    def _on_build_select(self, choice: str) -> None:
+        if choice == "<создать новую>":
+            self._switch_tab("builds")
+
+    def _switch_tab(self, tab: str) -> None:
+        self.play_card.place_forget()
+        self.builds_card.place_forget()
+
+        if tab == "play":
+            self.play_card.place(x=36, y=88)
+            self.tab_play.configure(fg_color=ACCENT, text_color=ACCENT_DARK)
+            self.tab_builds.configure(fg_color="#12151A", text_color=TEXT)
+        else:
+            self.builds_card.place(x=36, y=88)
+            self.tab_builds.configure(fg_color=ACCENT, text_color=ACCENT_DARK)
+            self.tab_play.configure(fg_color="#12151A", text_color=TEXT)
 
     def _build_drawer(self) -> None:
         self.drawer = ctk.CTkFrame(self, width=self.DRAWER_W, height=self.H - 48,
@@ -308,8 +467,6 @@ class Launcher(ctk.CTk):
                                      scrollbar_button_color="#242A33",
                                      scrollbar_button_hover_color="#303742")
         self.logbox.pack(fill="both", expand=True, padx=16, pady=(0, 16))
-
-    # ---------- drawer ----------
 
     def _slide_drawer(self, show: bool) -> None:
         if show == self.drawer_open:
@@ -353,8 +510,6 @@ class Launcher(ctk.CTk):
             self.log(f"логи сохранены в {LOG_FILE.name}")
         except Exception as exc:
             self.log(f"не удалось сохранить логи: {exc}")
-
-    # ---------- helpers ----------
 
     def _pump(self) -> None:
         try:
@@ -408,10 +563,11 @@ class Launcher(ctk.CTk):
                 with open(CONFIG_FILE, "r", encoding="utf-8") as f:
                     cfg = json.load(f)
                 self.nick.insert(0, cfg.get("nick", DEFAULT_NICK))
-                if cfg.get("version") in VERSIONS:
-                    self.version.set(cfg["version"])
-                if cfg.get("engine") in ENGINES:
-                    self.engine.set(cfg["engine"])
+                
+                last_build = cfg.get("last_build")
+                if last_build and self.builds.get_by_name(last_build):
+                    self.build_select.set(last_build)
+                
                 ram_val = cfg.get("ram")
                 if ram_val is None:
                     ram_val = recommended_ram_gb(self._ram_total)
@@ -429,12 +585,13 @@ class Launcher(ctk.CTk):
             self.ram.set(rec)
             self._on_ram_change(rec)
 
+        self._update_build_select()
+
     def _save_config(self) -> None:
         try:
             cfg = {
                 "nick": self.nick.get().strip(),
-                "version": self.version.get(),
-                "engine": self.engine.get(),
+                "last_build": self.build_select.get() if self.build_select.get() != "<создать новую>" else None,
                 "ram": int(self.ram.get()),
             }
             with open(CONFIG_FILE, "w", encoding="utf-8") as f:
@@ -450,33 +607,48 @@ class Launcher(ctk.CTk):
         self._save_config()
         self.destroy()
 
-    def _instance_dir(self, version: str, engine: str) -> Path:
-        return MC_DIR / "instances" / f"{version}-{engine}"
+    def _instance_dir(self, build_name: str) -> Path:
+        safe_name = re.sub(r'[^\w\-]', '_', build_name)
+        return MC_DIR / "builds" / safe_name
 
     def open_mods(self) -> None:
-        folder = self._instance_dir(self.version.get(), ENGINES[self.engine.get()]) / "mods"
+        build_name = self.build_select.get()
+        if build_name == "<создать новую>":
+            self.log("выберите сборку")
+            return
+        folder = self._instance_dir(build_name) / "mods"
         folder.mkdir(parents=True, exist_ok=True)
         os.startfile(folder)
-
-    # ---------- launch ----------
 
     def start(self) -> None:
         if self.running:
             return
+        
         nick = self.nick.get().strip()
         if not re.fullmatch(r"[A-Za-z0-9_]{3,16}", nick):
             self.set_status("ник: 3–16 символов, латиница, цифры и _")
             return
 
-        version = self.version.get()
-        engine_name = self.engine.get()
-        engine = ENGINES[engine_name]
+        build_name = self.build_select.get()
+        if build_name == "<создать новую>":
+            self.set_status("выберите сборку или создайте новую")
+            return
+
+        build = self.builds.get_by_name(build_name)
+        if not build:
+            self.set_status("сборка не найдена")
+            return
+
+        version = build["version"]
+        engine_name = build["engine"]
+        engine_id = ENGINE_IDS[engine_name]
+
         self.running = True
         self.play_button.configure(state="disabled", text="запуск…")
         self.progress.set(0)
         if not self.drawer_open:
             self._slide_drawer(True)
-        threading.Thread(target=self._work, args=(nick, version, engine_name, engine), daemon=True).start()
+        threading.Thread(target=self._work, args=(nick, version, engine_name, engine_id, build_name), daemon=True).start()
 
     def _ensure_java(self, version: str, callback: dict) -> str:
         info = mll.runtime.get_version_runtime_information(version, MC_DIR)
@@ -496,12 +668,12 @@ class Launcher(ctk.CTk):
         self.log(f"использую системную java: {java}")
         return java
 
-    def _work(self, nick: str, version: str, engine_name: str, engine: str) -> None:
-        instance = self._instance_dir(version, engine)
+    def _work(self, nick: str, version: str, engine_name: str, engine_id: str, build_name: str) -> None:
+        instance = self._instance_dir(build_name)
         mods = instance / "mods"
         mods.mkdir(parents=True, exist_ok=True)
         try:
-            self.log(f"=== {version} · {engine_name} · {nick} ===")
+            self.log(f"=== {build_name} · {version} · {engine_name} · {nick} ===")
             callback = self.callback()
 
             self.set_status("проверка файлов игры…")
@@ -509,10 +681,14 @@ class Launcher(ctk.CTk):
 
             java = self._ensure_java(version, callback)
 
-            self.set_status(f"установка {engine_name}…")
-            loader = mll.mod_loader.get_mod_loader(engine)
-            installed = loader.install(version, MC_DIR, callback=callback, java=java)
-            self.log(f"установлено: {installed}")
+            if engine_id == "vanilla":
+                installed = version
+                self.log(f"запуск ванилы {version}")
+            else:
+                self.set_status(f"установка {engine_name}…")
+                loader = mll.mod_loader.get_mod_loader(engine_id)
+                installed = loader.install(version, MC_DIR, callback=callback, java=java)
+                self.log(f"установлено: {installed}")
 
             ram_gb = int(round(self.ram.get()))
             options = {
